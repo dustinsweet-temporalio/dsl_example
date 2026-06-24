@@ -1,0 +1,30 @@
+{
+  "job_id": "build-abc123",
+  "steps": [
+    {
+      "activity": "unpack_objects",
+      "args": { "ref": "deadbeef", "target_dir": "/workspace/build-abc123" },
+      "timeout_seconds": 60
+    },
+    {
+      "activity": "config_resources",
+      "args": { "cpu_cores": 4, "memory_gb": 16, "vm_image": "ubuntu-22.04" },
+      "timeout_seconds": 120
+    },
+    {
+      "activity": "call_build_service",
+      "args": { "build_target": "release", "flags": ["--optimized"] },
+      "timeout_seconds": 300
+    },
+    {
+      "activity": "wait_for_result",
+      "args": { "poll_interval_seconds": 5 },
+      "timeout_seconds": 600
+    },
+    {
+      "activity": "pack_artifacts",
+      "args": { "output_bucket": "builds-prod", "compress": true },
+      "timeout_seconds": 120
+    }
+  ]
+}
