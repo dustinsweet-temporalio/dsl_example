@@ -1,59 +1,97 @@
-# DSL/Dynamic Workflow — Basic Example
+# Temporal Status Projection
 
-A minimal demonstration of dynamic activity dispatch in Temporal Python.
+Project Temporal workflow and activity lifecycle into an external status store using an SDK interceptor, and view it live in a browser over Server-Sent Events.
 
-## The Core Idea
+The interceptor observes activity execution on the worker itself, which means "started" is captured the instant the worker picks up the task — not when the activity closes, which is when `ActivityTaskStarted` gets written to Event History. The pane-of-glass UI reads from the status store and never calls Temporal.
 
-The inner workflow doesn't know which activities it will run at compile time.
-It receives a step list as input and dispatches each activity by name at runtime.
+## Contents
+
+| File | Purpose |
+|---|---|
+| `interceptors.py` | Activity and workflow interceptors |
+| `status_sink.py` | `StatusSink` protocol + in-memory reference implementation |
+| `status_server.py` | FastAPI service: HTTP ingest + SSE broadcast + static UI |
+| `web/index.html` | Live-updating dashboard |
+| `inner_workflow.py` | DSL interpreter workflow (dispatches activities by name) |
+| `build_activities.py` | Sample activity library |
+| `worker.py` | Worker that registers the interceptor |
+| `starter.py` | Submits a workflow from `job_config.json` |
+| `reconciler.py` | Periodic sweep that closes out server-side-terminated workflows |
+| `job_config.json` | Sample DSL job config |
+
+## How it works
 
 ```
-DSL renderer  →  job_config.json  →  InnerWorkflow  →  activities (by name)
+      ┌───────────────┐          ┌───────────────────┐          ┌─────────┐
+      │    Worker     │  events  │  Status Service   │   SSE    │   UI    │
+      │ + Interceptor │ ───────▶ │ (in-memory sink)  │ ───────▶ │ browser │
+      └───────────────┘          └───────────────────┘          └─────────┘
+              ▲
+              │ polls task queue
+              ▼
+      ┌───────────────┐
+      │   Temporal    │
+      └───────────────┘
 ```
 
-## Run It
+- The interceptor wraps every `execute_activity` call. On entry it writes a `started` row to the sink; on exit (success or exception) it writes a terminal row.
+- The workflow-outbound interceptor tags each activity's `scheduled_at` timestamp into headers so the activity side can record when the workflow decided to schedule it. No I/O happens on the workflow side.
+- The status service exposes `/ingest/*` for the worker and streams events to the UI over `/events`.
+- The reconciler closes out workflow rows for cases the interceptor never observes — server-side terminations and timeouts.
+
+The `StatusSink` protocol lets you swap the in-memory reference implementation for a real datastore (Postgres, Redis, DynamoDB, a Kafka producer) without changing the interceptor.
+
+## Install
 
 ```bash
-# 1. Install dependencies
-pip install temporalio
+pip install -r requirements.txt
+```
 
-# 2. Start local Temporal server
+Requires Python 3.10+ and the Temporal CLI for the local dev server.
+
+## Run
+
+Four processes:
+
+```bash
+# 1. Temporal dev server
 temporal server start-dev
 
-# 3. Start the worker (in a separate terminal)
+# 2. Status service + UI
+python status_server.py
+# Open http://localhost:8000
+
+# 3. Worker
 python worker.py
 
-# 4. Submit the workflow
+# 4. Submit a job
 python starter.py
 ```
 
-## The Key Line
+The sample job includes a deliberately flaky activity that fails once and retries. Each attempt appears as a distinct row in the UI, keyed by `(workflow_id, run_id, activity_id, attempt)`.
 
-In `workflows/inner_workflow.py`:
+## Configuration
 
-```python
-result = await workflow.execute_activity(
-    step.activity,   # <-- string name, resolved at runtime
-    args=[step.args],
-    start_to_close_timeout=timedelta(seconds=step.timeout_seconds),
-)
-```
+| Environment variable | Default | Description |
+|---|---|---|
+| `STATUS_SERVICE_URL` | `http://localhost:8000` | Where the worker POSTs events and the reconciler reads/writes |
 
-This is fully deterministic because `step.activity` comes from workflow input,
-which is fixed in the first event in history. The same list produces the same
-sequence of `execute_activity` calls on every replay.
+The status server binds `0.0.0.0:8000`. Edit `status_server.py` to change.
 
-## Adding a New Activity
+## Adding an activity
 
-1. Define it in `activities/build_activities.py` with `@activity.defn`
-2. Register it in `worker.py`
-3. Reference it by name in the JSON step config
+1. Define it in `build_activities.py` with `@activity.defn`.
+2. Add it to `ALL_ACTIVITIES` so the worker registers it.
+3. Reference it by name in `job_config.json`.
 
-**No changes to the workflow code.**
+The workflow needs no changes — dispatch is by string name — and the interceptor picks up the new activity automatically.
 
-## What This Doesn't Cover Yet
+## Notes
 
-- Passing the result of step N as input to step N+1
-- Conditional branching (if step 3 fails, skip to step 5)
-- Parallel step execution
-- Activities written in a different language (separate worker pool required)
+- The reference `InMemoryStatusSink` is process-local and resets on restart. For anything beyond the demo, implement `StatusSink` against a persistent store.
+- The interceptor swallows sink errors and logs them. A sink outage never fails an activity.
+- Workflow-side interceptor methods run during workflow replay. Only the header-tagging happens there; all DB-facing writes are on the activity side.
+
+## License
+
+MIT
