@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DSL Workflow Stream</title>
+<style>
+  :root { --bg:#0f1117; --fg:#e6e8ec; --dim:#8a92a6; --teal:#00d6a4; --line:#232838; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font:15px/1.5 -apple-system,Segoe UI,Roboto,sans-serif; }
+  header { padding:20px 24px; border-bottom:1px solid var(--line); }
+  h1 { margin:0 0 4px; font-size:18px; }
+  .sub { color:var(--dim); font-size:13px; }
+  .bar { display:flex; gap:8px; padding:16px 24px; align-items:center; }
+  select, button { font:inherit; padding:8px 12px; border-radius:8px;
+                   border:1px solid var(--line); background:#161a24; color:var(--fg); }
+  button { background:var(--teal); color:#04231c; border:none; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  #log { list-style:none; margin:0; padding:0 24px 24px; }
+  #log li { padding:8px 12px; border-left:3px solid var(--line); margin:6px 0;
+            background:#12151f; border-radius:0 8px 8px 0; font-variant-numeric:tabular-nums; }
+  .Starting  { border-left-color:#f0b429; }
+  .Completed { border-left-color:var(--teal); }
+  .Finished  { border-left-color:#6b8afd; color:var(--dim); }
+  .Error     { border-left-color:#ff5c5c; color:#ff9c9c; }
+  .step { color:var(--dim); margin-left:8px; font-size:12px; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>DSL Workflow Stream</h1>
+    <div class="sub">Select a running InnerWorkflow and watch activity events arrive in real time.</div>
+  </header>
+
+  <div class="bar">
+    <select id="wf"></select>
+    <button id="refresh">Refresh</button>
+    <button id="connect">Connect</button>
+  </div>
+
+  <ul id="log"></ul>
+
+<script>
+  const wf = document.getElementById('wf');
+  const log = document.getElementById('log');
+  let source = null;
+
+  async function loadWorkflows() {
+    wf.innerHTML = '';
+    const res = await fetch('/workflows');
+    const list = await res.json();
+    if (!list.length) {
+      const o = document.createElement('option');
+      o.textContent = 'No InnerWorkflows found — start one first';
+      o.disabled = true;
+      wf.appendChild(o);
+      return;
+    }
+    for (const w of list) {
+      const o = document.createElement('option');
+      o.value = w.id;
+      o.textContent = `${w.id}  (${w.status})`;
+      wf.appendChild(o);
+    }
+  }
+
+  function line(evt) {
+    const li = document.createElement('li');
+    li.className = evt.state;
+    const label = evt.activity ? `${evt.state}: ${evt.activity}` : evt.state;
+    li.textContent = label;
+    if (evt.total) {
+      const s = document.createElement('span');
+      s.className = 'step';
+      s.textContent = `step ${evt.step}/${evt.total}`;
+      li.appendChild(s);
+    }
+    log.appendChild(li);
+    li.scrollIntoView({ block: 'nearest' });
+  }
+
+  function connect() {
+    if (!wf.value) return;
+    if (source) source.close();
+    log.innerHTML = '';
+    source = new EventSource(`/stream/${encodeURIComponent(wf.value)}`);
+    source.onmessage = (e) => {
+      const evt = JSON.parse(e.data);
+      line(evt);
+      if (evt.state === 'Finished' || evt.state === 'Error') source.close();
+    };
+    source.onerror = () => source.close();
+  }
+
+  document.getElementById('refresh').onclick = loadWorkflows;
+  document.getElementById('connect').onclick = connect;
+  loadWorkflows();
+</script>
+</body>
+</html>

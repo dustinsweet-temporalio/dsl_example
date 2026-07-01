@@ -9,6 +9,9 @@ to the library means:
   3. Reference it by name in the JSON step config
 
 No workflow code changes required.
+
+Demo note: each activity honors an optional `delay_seconds` arg (default 0) so
+the stream demo paces one event at a time. Set it in job_config.json.
 """
 import time
 from temporalio import activity
@@ -17,6 +20,7 @@ from temporalio import activity
 @activity.defn
 def unpack_objects(args: dict) -> dict:
     """Unpacks a git ref / object store ref into the workspace."""
+    time.sleep(args.get("delay_seconds", 0))
     ref = args.get("ref", "")
     target_dir = args.get("target_dir", "/tmp")
     activity.logger.info(f"Unpacking ref={ref} to {target_dir}")
@@ -27,6 +31,7 @@ def unpack_objects(args: dict) -> dict:
 @activity.defn
 def config_resources(args: dict) -> dict:
     """Allocates and configures a VM for this job."""
+    time.sleep(args.get("delay_seconds", 0))
     cpu = args.get("cpu_cores", 2)
     mem = args.get("memory_gb", 8)
     image = args.get("vm_image", "ubuntu-22.04")
@@ -38,6 +43,7 @@ def config_resources(args: dict) -> dict:
 @activity.defn
 def call_build_service(args: dict) -> dict:
     """Fires the async gRPC to the build service. Returns a result handle."""
+    time.sleep(args.get("delay_seconds", 0))
     target = args.get("build_target", "debug")
     flags = args.get("flags", [])
     activity.logger.info(f"Calling build service: target={target}, flags={flags}")
@@ -68,6 +74,7 @@ def wait_for_result(args: dict) -> dict:
 @activity.defn
 def pack_artifacts(args: dict) -> dict:
     """Collects build output and pushes it to object storage."""
+    time.sleep(args.get("delay_seconds", 0))
     bucket = args.get("output_bucket", "builds-dev")
     compress = args.get("compress", False)
     activity.logger.info(f"Packing artifacts → {bucket}, compress={compress}")
