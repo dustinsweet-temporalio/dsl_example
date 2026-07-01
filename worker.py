@@ -1,46 +1,51 @@
 """
 Worker process.
 
-Registers the InnerWorkflow and all known activities against the task queue.
-This is the only place where activity functions need to be explicitly listed.
-When a new activity is added to the library, add it here too.
+The only change vs the original dsl_example worker is the addition of
+`interceptors=[StatusInterceptor(...)]` and the sink construction. Every
+`execute_activity` call in every workflow this worker hosts will now be
+observed and projected into the status service.
 """
+from __future__ import annotations
+
 import asyncio
-import concurrent.futures
+import logging
+
 from temporalio.client import Client
 from temporalio.worker import Worker
 
-from build_activities import (
-    call_build_service,
-    config_resources,
-    pack_artifacts,
-    unpack_objects,
-    wait_for_result,
-)
+from build_activities import ALL_ACTIVITIES
 from inner_workflow import InnerWorkflow
+from interceptors import HttpStatusSink, StatusInterceptor
 
 TASK_QUEUE = "inner-workflow-queue"
 
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
 
-async def main():
+
+async def main() -> None:
     client = await Client.connect("localhost:7233")
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=100) as activity_executor:
-        worker = Worker(
-            client,
-            task_queue=TASK_QUEUE,
-            workflows=[InnerWorkflow],
-            activities=[
-                unpack_objects,
-                config_resources,
-                call_build_service,
-                wait_for_result,
-                pack_artifacts,
-            ],
-            activity_executor=activity_executor,
-        )
-        print(f"Worker running on task queue: {TASK_QUEUE}")
+    # The sink is the one line to change for production. Swap
+    # HttpStatusSink for your Postgres/Redis/DynamoDB implementation of
+    # the StatusSink protocol.
+    sink = HttpStatusSink()
+
+    worker = Worker(
+        client,
+        task_queue=TASK_QUEUE,
+        workflows=[InnerWorkflow],
+        activities=ALL_ACTIVITIES,
+        interceptors=[StatusInterceptor(sink=sink)],
+    )
+    print(f"Worker running on task queue: {TASK_QUEUE}")
+    try:
         await worker.run()
+    finally:
+        await sink.close()
 
 
 if __name__ == "__main__":

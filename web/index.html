@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pane of Glass · Status Projection</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0b0d10;
+      --bg-panel: #12151a;
+      --bg-elev: #171b21;
+      --border: #262b33;
+      --text: #d7dde5;
+      --text-dim: #7f8894;
+      --text-faint: #4b5361;
+      --accent: #64d4ac;      /* running */
+      --accent-warm: #f5b968; /* scheduled */
+      --danger: #ef7676;      /* failed */
+      --done: #6a7280;        /* completed (calm) */
+      --sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 18px 24px;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+    header h1 .dim {
+      color: var(--text-dim);
+      font-weight: 400;
+      margin-left: 12px;
+    }
+    .conn {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-dim);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .conn .dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--danger);
+      transition: background 200ms;
+    }
+    .conn.live .dot { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+
+    main {
+      padding: 24px;
+      max-width: 1400px;
+      margin: 0 auto;
+    }
+
+    .empty {
+      color: var(--text-dim);
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 40px 20px;
+      text-align: center;
+      border: 1px dashed var(--border);
+      border-radius: 6px;
+    }
+
+    .wf {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      margin-bottom: 16px;
+      overflow: hidden;
+    }
+    .wf-head {
+      display: grid;
+      grid-template-columns: 1fr auto auto auto;
+      gap: 16px;
+      align-items: center;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .wf-id {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text);
+      word-break: break-all;
+    }
+    .wf-id .run {
+      color: var(--text-faint);
+      display: block;
+      font-size: 10px;
+      margin-top: 2px;
+    }
+    .wf-type {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-dim);
+      padding: 2px 8px;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+    }
+    .wf-status {
+      font-family: var(--mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 3px 10px;
+      border-radius: 3px;
+    }
+    .wf-status.running   { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+    .wf-status.completed { color: var(--done);   background: color-mix(in srgb, var(--done) 15%, transparent); }
+    .wf-status.failed    { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+    .wf-status.terminated,
+    .wf-status.canceled,
+    .wf-status.timed_out { color: var(--text-dim); background: color-mix(in srgb, var(--text-dim) 15%, transparent); }
+
+    .wf-started {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
+    /* The signature element: a timeline strip. Each activity gets a row.
+       Attempts are numbered pills; running activities pulse. */
+    .timeline {
+      padding: 8px 0;
+    }
+    .activity {
+      display: grid;
+      grid-template-columns: 60px 200px 1fr 100px 90px;
+      gap: 16px;
+      align-items: center;
+      padding: 8px 16px;
+      border-top: 1px solid transparent;
+      transition: background 200ms;
+    }
+    .activity:hover { background: var(--bg-elev); }
+    .activity.recent { animation: flash 800ms ease-out; }
+    @keyframes flash {
+      0%   { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+      100% { background: transparent; }
+    }
+    .aid {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-faint);
+    }
+    .atype {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text);
+    }
+    .abar {
+      height: 6px;
+      background: var(--bg-elev);
+      border-radius: 3px;
+      position: relative;
+      overflow: hidden;
+    }
+    .abar .fill {
+      position: absolute;
+      inset: 0;
+      border-radius: 3px;
+      background: var(--done);
+    }
+    .abar.started .fill {
+      background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 40%, transparent));
+      animation: sweep 1400ms linear infinite;
+      background-size: 200% 100%;
+    }
+    .abar.failed .fill { background: var(--danger); }
+    @keyframes sweep {
+      0%   { background-position: 200% 0; }
+      100% { background-position: 0 0; }
+    }
+    .aattempt {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+    .astatus {
+      font-family: var(--mono);
+      font-size: 11px;
+      text-align: right;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .astatus.started   { color: var(--accent); }
+    .astatus.completed { color: var(--done);  }
+    .astatus.failed    { color: var(--danger);}
+    .astatus.scheduled { color: var(--accent-warm); }
+
+    .err {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--danger);
+      padding: 4px 16px 8px calc(60px + 16px + 16px);
+      border-top: 1px dashed color-mix(in srgb, var(--danger) 30%, transparent);
+    }
+
+    footer {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 12px 24px 32px;
+      color: var(--text-faint);
+      font-family: var(--mono);
+      font-size: 10px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>PANE OF GLASS <span class="dim">status projection · reference impl</span></h1>
+    <div class="conn" id="conn"><span class="dot"></span><span id="conn-text">connecting</span></div>
+  </header>
+
+  <main>
+    <div id="content"></div>
+    <div class="empty" id="empty">no workflows yet. submit one with <code style="font-family: var(--mono); color: var(--text);">python starter.py</code></div>
+  </main>
+
+  <footer>
+    reads from the projection sink over SSE · never calls Temporal · zero Actions cost
+  </footer>
+
+<script>
+// -----------------------------------------------------------------------------
+// State model
+// -----------------------------------------------------------------------------
+// Two flat maps keyed by their composite keys, matching the sink's schema.
+// This is deliberately simple — no framework, no build step. If a customer
+// wants React or Svelte they can rewrite in an afternoon; the shape of the
+// data doesn't change.
+
+const workflows = new Map();   // key: `${workflow_id}::${run_id}`
+const activities = new Map();  // key: `${workflow_id}::${run_id}::${activity_id}::${attempt}`
+
+function wfKey(wf) { return `${wf.workflow_id}::${wf.run_id}`; }
+function actKey(a) { return `${a.workflow_id}::${a.run_id}::${a.activity_id}::${a.attempt}`; }
+function wfKeyFromActivity(a) { return `${a.workflow_id}::${a.run_id}`; }
+
+// -----------------------------------------------------------------------------
+// SSE connection with reconnect
+// -----------------------------------------------------------------------------
+let es = null;
+function connect() {
+  es = new EventSource("/events");
+
+  es.addEventListener("hello", () => setConn(true));
+  es.addEventListener("workflow", (evt) => {
+    const wf = JSON.parse(evt.data);
+    workflows.set(wfKey(wf), wf);
+    render(wfKey(wf));
+  });
+  es.addEventListener("activity", (evt) => {
+    const a = JSON.parse(evt.data);
+    activities.set(actKey(a), a);
+    // Ensure a workflow row exists to hang activities under, even if we
+    // missed the workflow-started event (fresh page load, late connect).
+    const wk = wfKeyFromActivity(a);
+    if (!workflows.has(wk)) {
+      workflows.set(wk, {
+        workflow_id: a.workflow_id,
+        run_id: a.run_id,
+        workflow_type: "(unknown — reconstructed from activity)",
+        status: "running",
+        started_at: a.started_at || a.scheduled_at || new Date().toISOString(),
+      });
+    }
+    render(wk, actKey(a));
+  });
+
+  es.onerror = () => {
+    setConn(false);
+    es.close();
+    setTimeout(connect, 2000);
+  };
+}
+
+function setConn(live) {
+  const el = document.getElementById("conn");
+  el.classList.toggle("live", live);
+  document.getElementById("conn-text").textContent = live ? "live" : "reconnecting";
+}
+
+// -----------------------------------------------------------------------------
+// Initial load — grab any workflows the server already has
+// -----------------------------------------------------------------------------
+async function loadInitial() {
+  const res = await fetch("/api/workflows");
+  const rows = await res.json();
+  for (const wf of rows) {
+    workflows.set(wfKey(wf), wf);
+    // Fetch the activity rows too.
+    const a = await fetch(`/api/workflows/${encodeURIComponent(wf.workflow_id)}/${encodeURIComponent(wf.run_id)}/activities`);
+    const acts = await a.json();
+    for (const act of acts) activities.set(actKey(act), act);
+  }
+  renderAll();
+}
+
+// -----------------------------------------------------------------------------
+// Rendering — imperative and targeted. No virtual DOM, just DOM refs cached
+// per workflow so we're not rebuilding the whole page on every event.
+// -----------------------------------------------------------------------------
+const wfEls = new Map();   // wfKey -> outer element
+const actEls = new Map();  // actKey -> row element
+
+function renderAll() {
+  document.getElementById("content").innerHTML = "";
+  wfEls.clear();
+  actEls.clear();
+  const sorted = [...workflows.values()].sort((a, b) => b.started_at.localeCompare(a.started_at));
+  for (const wf of sorted) render(wfKey(wf));
+  updateEmptyState();
+}
+
+function updateEmptyState() {
+  document.getElementById("empty").style.display = workflows.size ? "none" : "block";
+}
+
+function render(wKey, highlightActKey) {
+  const wf = workflows.get(wKey);
+  if (!wf) return;
+
+  let card = wfEls.get(wKey);
+  if (!card) {
+    card = document.createElement("section");
+    card.className = "wf";
+    card.innerHTML = `
+      <div class="wf-head">
+        <div class="wf-id">${escape(wf.workflow_id)}<span class="run">run: ${escape(wf.run_id) || "(none)"}</span></div>
+        <div class="wf-type">${escape(wf.workflow_type)}</div>
+        <div class="wf-status"></div>
+        <div class="wf-started"></div>
+      </div>
+      <div class="timeline"></div>
+    `;
+    document.getElementById("content").prepend(card);
+    wfEls.set(wKey, card);
+  }
+  const statusEl = card.querySelector(".wf-status");
+  statusEl.className = `wf-status ${wf.status}`;
+  statusEl.textContent = wf.status;
+  card.querySelector(".wf-started").textContent = fmtTime(wf.started_at);
+
+  // Render activities that belong to this workflow
+  const timeline = card.querySelector(".timeline");
+  const rows = [...activities.values()]
+    .filter(a => a.workflow_id === wf.workflow_id && a.run_id === wf.run_id)
+    .sort((a, b) => {
+      const ai = parseInt(a.activity_id, 10) || 0;
+      const bi = parseInt(b.activity_id, 10) || 0;
+      if (ai !== bi) return ai - bi;
+      return a.attempt - b.attempt;
+    });
+
+  for (const a of rows) {
+    const key = actKey(a);
+    let row = actEls.get(key);
+    if (!row) {
+      row = document.createElement("div");
+      row.className = "activity";
+      row.innerHTML = `
+        <div class="aid"></div>
+        <div class="atype"></div>
+        <div class="abar"><div class="fill"></div></div>
+        <div class="aattempt"></div>
+        <div class="astatus"></div>
+      `;
+      timeline.appendChild(row);
+      actEls.set(key, row);
+    }
+    row.querySelector(".aid").textContent = `#${a.activity_id}`;
+    row.querySelector(".atype").textContent = a.activity_type;
+    const bar = row.querySelector(".abar");
+    bar.className = `abar ${a.status}`;
+    // Bar fill width reflects progress: partial for running, full for terminal
+    const fill = bar.querySelector(".fill");
+    fill.style.width = a.status === "started" ? "45%" : "100%";
+    row.querySelector(".aattempt").textContent = a.attempt > 1 ? `attempt ${a.attempt}` : "";
+    const s = row.querySelector(".astatus");
+    s.className = `astatus ${a.status}`;
+    s.textContent = a.status;
+
+    // Error line
+    const existingErr = row.nextElementSibling && row.nextElementSibling.classList.contains("err")
+      ? row.nextElementSibling : null;
+    if (a.error && !existingErr) {
+      const err = document.createElement("div");
+      err.className = "err";
+      err.textContent = a.error;
+      row.parentNode.insertBefore(err, row.nextSibling);
+    } else if (a.error && existingErr) {
+      existingErr.textContent = a.error;
+    }
+
+    if (highlightActKey === key) {
+      row.classList.remove("recent");
+      // Force reflow so the animation restarts
+      void row.offsetWidth;
+      row.classList.add("recent");
+    }
+  }
+
+  updateEmptyState();
+}
+
+function fmtTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return d.toLocaleTimeString([], { hour12: false }) + "." + String(d.getMilliseconds()).padStart(3, "0");
+}
+
+function escape(s) {
+  return String(s ?? "").replace(/[<>&"']/g, c => ({ "<":"&lt;", ">":"&gt;", "&":"&amp;", '"':"&quot;", "'":"&#39;" }[c]));
+}
+
+// -----------------------------------------------------------------------------
+// Boot
+// -----------------------------------------------------------------------------
+loadInitial().then(connect);
+</script>
+</body>
+</html>
